@@ -10,7 +10,6 @@ from backend.app.utils.threemf_tools import Z_OFFSET_CORRECTION_DECIMALS
 
 def _round_z_offset_correction(value: object) -> object:
     """Three decimal places, so the bounds apply to the value that is stored.
-
     Empty and null stay null: the printer has no correction until one is set.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
@@ -233,8 +232,7 @@ class PrinterResponse(PrinterBase):
     print_hours_offset: float = 0.0
     wear_cost_per_hour: float | None = None  # #694
     dispatch_priority: int | None = None  # #2915
-    z_offset_correction: float | None = Field(default=None, ge=-0.1, le=0.1)
-    _z_offset_correction = field_validator("z_offset_correction", mode="before")(_round_z_offset_correction)
+    z_offset_correction: float | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None
     external_camera_enabled: bool = False
