@@ -619,6 +619,8 @@ export default {
       autoArchiveLabel: '완료된 인쇄 자동 아카이브',
       wearCostLabel: '출력 시간당 마모 비용 ({{currency}})',
       wearCostHelp: '이 프린터로 한 시간 출력할 때 드는 마모 및 부품 비용입니다. 지금부터 모든 출력의 비용에 더해지며, 이전 출력은 바뀌지 않습니다. 비워 두면 꺼집니다.',
+      zOffsetCorrectionLabel: 'Z 오프셋 보정',
+      zOffsetCorrectionHelp: '이 프린터의 Z 호밍을 보정하기 위해 파일의 G29.1 Z에 더합니다. 비워 두면 슬라이스된 값을 그대로 둡니다.',
       dispatchPriorityLabel: '모델 지정 작업 우선순위',
       dispatchPriorityHelp: '모델 지정 작업의 프린터 순서가 프린터별 우선순위일 때 사용합니다. 작은 숫자가 먼저 선택되고, 비어 있으면 마지막입니다.',
       fromPrinterSettings: '프린터 설정에서',

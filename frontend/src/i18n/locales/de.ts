@@ -652,6 +652,8 @@ export default {
       autoArchiveLabel: 'Abgeschlossene Drucke automatisch archivieren',
       wearCostLabel: 'Verschleißkosten pro Druckstunde ({{currency}})',
       wearCostHelp: 'Was eine Druckstunde diesen Drucker an Verschleiß und Ersatzteilen kostet. Wird ab jetzt zu den Kosten jedes Drucks addiert; frühere Drucke bleiben unverändert. Leer lassen zum Abschalten.',
+      zOffsetCorrectionLabel: 'Z-Offset-Korrektur',
+      zOffsetCorrectionHelp: 'Wird zum G29.1 Z der Datei addiert, um das Z-Homing dieses Druckers zu korrigieren. Leer lassen, um den geslicten Wert zu behalten.',
       dispatchPriorityLabel: 'Priorität für Aufträge an ein beliebiges Modell',
       dispatchPriorityHelp: 'Gilt, wenn die Druckerreihenfolge für Aufträge an ein beliebiges Modell auf die Priorität der Drucker steht. Die niedrigste Zahl wird zuerst gewählt, leer kommt zuletzt.',
       fromPrinterSettings: 'Aus Druckereinstellungen',

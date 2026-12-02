@@ -652,6 +652,8 @@ export default {
       autoArchiveLabel: '自動歸檔已完成的列印',
       wearCostLabel: '每列印小時磨損成本（{{currency}}）',
       wearCostHelp: '這台印表機每列印一小時的磨損與零件成本。從現在起計入每次列印的成本，先前的列印不受影響。留空即關閉。',
+      zOffsetCorrectionLabel: 'Z偏移校正',
+      zOffsetCorrectionHelp: '加到檔案的 G29.1 Z 上，用來校正這台印表機的 Z 歸零。留空則保留切片值。',
       dispatchPriorityLabel: '指定機型任務的優先順序',
       dispatchPriorityHelp: '當指定機型任務的列印機順序選為依列印機優先順序時使用。數字最小的先被選中，留空的排在最後。',
       fromPrinterSettings: '來自印表機設定',

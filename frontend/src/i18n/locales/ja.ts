@@ -651,6 +651,8 @@ export default {
       autoArchiveLabel: '完了した印刷を自動アーカイブ',
       wearCostLabel: '印刷1時間あたりの摩耗コスト（{{currency}}）',
       wearCostHelp: 'このプリンターで1時間印刷したときの摩耗と部品のコストです。今後のすべての印刷のコストに加算されます。過去の印刷は変更されません。空欄にすると無効になります。',
+      zOffsetCorrectionLabel: 'Zオフセット補正',
+      zOffsetCorrectionHelp: 'このプリンターのZホーミングを補正するため、ファイルの G29.1 Z に加算されます。空欄のままにするとスライスした値を保ちます。',
       dispatchPriorityLabel: '機種指定ジョブの優先度',
       dispatchPriorityHelp: '機種指定ジョブのプリンター順序が「各プリンターの優先度順」のときに使われます。小さい数字が先に選ばれ、空欄は最後です。',
       fromPrinterSettings: 'プリンターの設定から取得',

@@ -9653,36 +9653,61 @@ class PrintScheduler:
         # than each site below repeating `item.plate_id or 1`.
         effective_plate_id = _effective_plate_id(item.plate_id, file_path)
 
-        # G-code injection for auto-print systems (#422)
+        # G-code injection (#422), then this printer's Z-offset. One temp copy:
+        # snippets first, then the correction, then a single `.gcode.md5` refresh.
+        # 0 leaves the sliced file unchanged. The copy is deleted after the upload.
         injected_path = None
         # #2547: tracked separately from `injected_path`, which is also set when
         # only a START snippet was injected. Only an END snippet changes what the
         # camera sees at print completion.
         end_gcode_injected = False
+        start_gc = None
+        end_gc = None
         if item.gcode_injection:
             try:
                 snippets_raw = await self._get_setting(db, "gcode_snippets")
                 if snippets_raw:
                     snippets = json.loads(snippets_raw)
                     model_snippets = snippets.get(printer.model, {})
-                    start_gc = (model_snippets.get("start_gcode") or "").strip()
-                    end_gc = (model_snippets.get("end_gcode") or "").strip()
-                    if start_gc or end_gc:
-                        from backend.app.utils.threemf_tools import inject_gcode_into_3mf
-
-                        injected_path = inject_gcode_into_3mf(
-                            file_path, effective_plate_id, start_gc or None, end_gc or None
-                        )
-                        if injected_path:
-                            file_path = injected_path
-                            end_gcode_injected = bool(end_gc)
-                            logger.info("Queue item %s: G-code injected for model %s", item.id, printer.model)
-                        else:
-                            logger.warning(
-                                "Queue item %s: G-code injection returned no result, using original", item.id
-                            )
+                    start_gc = (model_snippets.get("start_gcode") or "").strip() or None
+                    end_gc = (model_snippets.get("end_gcode") or "").strip() or None
             except Exception as e:
                 logger.warning("Queue item %s: G-code injection failed, using original: %s", item.id, e)
+                start_gc = None
+                end_gc = None
+
+        from backend.app.utils.threemf_tools import Z_OFFSET_CORRECTION_DECIMALS
+
+        z_offset = round(float(getattr(printer, "z_offset_correction", 0.0) or 0.0), Z_OFFSET_CORRECTION_DECIMALS)
+        if z_offset == 0:
+            z_offset = 0.0
+        if start_gc or end_gc or z_offset:
+            try:
+                from backend.app.utils.threemf_tools import inject_gcode_into_3mf
+
+                injected_path = inject_gcode_into_3mf(
+                    file_path,
+                    effective_plate_id,
+                    start_gc,
+                    end_gc,
+                    z_offset_correction=z_offset,
+                )
+                if injected_path:
+                    file_path = injected_path
+                    end_gcode_injected = bool(end_gc)
+                    if start_gc or end_gc:
+                        logger.info("Queue item %s: G-code injected for model %s", item.id, printer.model)
+                    if z_offset:
+                        logger.info(
+                            "Queue item %s: Z-offset correction %s mm on plate %s",
+                            item.id,
+                            f"{z_offset:+.{Z_OFFSET_CORRECTION_DECIMALS}f}",
+                            effective_plate_id,
+                        )
+                else:
+                    logger.warning("Queue item %s: G-code rewrite returned no result, using original", item.id)
+            except Exception as e:
+                logger.warning("Queue item %s: G-code rewrite failed, using original: %s", item.id, e)
 
         # #2547: the finish-photo path can't learn from telemetry that this print
         # ends with user End G-code — which means the plate may be gone by the
@@ -9814,7 +9839,7 @@ class PrintScheduler:
             uploaded = False
             logger.error("Queue item %s: FTP error: %s (type: %s)", item.id, e, type(e).__name__)
 
-        # Clean up injected temp file after upload attempt
+        # Temp copy from injection and/or the Z-offset. The library file stays as sliced.
         if injected_path and injected_path.exists():
             injected_path.unlink(missing_ok=True)
 

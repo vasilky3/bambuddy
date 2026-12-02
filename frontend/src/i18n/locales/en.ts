@@ -657,6 +657,8 @@ export default {
       autoArchiveLabel: 'Auto-archive completed prints',
       wearCostLabel: 'Wear cost per printing hour ({{currency}})',
       wearCostHelp: 'What an hour of printing costs this printer in wear and parts. It is added to the cost of every print from now on; earlier prints are not changed. Leave empty to turn it off.',
+      zOffsetCorrectionLabel: 'Z-offset correction',
+      zOffsetCorrectionHelp: "Added to the file's G29.1 Z to correct this printer's Z homing. Leave empty to leave the sliced value.",
       dispatchPriorityLabel: 'Priority for any-model jobs',
       dispatchPriorityHelp: "Used when the printer order for any-model jobs is set to the printers' priority. The lowest number is picked first; empty goes last.",
       fromPrinterSettings: 'From printer settings',

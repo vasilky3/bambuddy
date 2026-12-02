@@ -28,6 +28,8 @@ class Printer(Base):
     # Place in the order "Any model" jobs pick printers when Settings > Queue >
     # printer order is "priority" (#2915): lowest first, empty last, ties by id.
     dispatch_priority: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Millimetres added to the sliced plate's G29.1 Z. Empty leaves the file unchanged.
+    z_offset_correction: Mapped[float | None] = mapped_column(Float, nullable=True)
     runtime_seconds: Mapped[int] = mapped_column(
         default=0
     )  # Accumulated active runtime (RUNNING state only — see #1521)

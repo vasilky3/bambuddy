@@ -657,6 +657,8 @@ export default {
       autoArchiveLabel: 'Automatycznie archiwizuj ukończone wydruki',
       wearCostLabel: 'Koszt zużycia na godzinę druku ({{currency}})',
       wearCostHelp: 'Ile godzina drukowania kosztuje tę drukarkę w zużyciu i częściach. Od teraz jest doliczany do kosztu każdego wydruku; wcześniejsze wydruki nie są zmieniane. Pozostaw puste, aby wyłączyć.',
+      zOffsetCorrectionLabel: 'Korekta przesunięcia Z',
+      zOffsetCorrectionHelp: 'Dodawana do G29.1 Z pliku, aby skorygować bazowanie Z tej drukarki. Pozostaw puste, aby zachować wartość ze slicera.',
       dispatchPriorityLabel: 'Priorytet dla zadań na dowolny model',
       dispatchPriorityHelp: 'Używany, gdy kolejność drukarek dla zadań na dowolny model ustawiono na priorytet drukarek. Najniższy numer jest wybierany pierwszy; puste idzie na koniec.',
       fromPrinterSettings: 'Z ustawień drukarki',

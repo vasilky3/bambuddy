@@ -655,6 +655,8 @@ export default {
       autoArchiveLabel: 'Voltooide afdrukken automatisch archiveren',
       wearCostLabel: 'Slijtagekosten per printuur ({{currency}})',
       wearCostHelp: 'Wat een uur printen deze printer kost aan slijtage en onderdelen. Wordt vanaf nu bij de kosten van elke print opgeteld; eerdere prints veranderen niet. Laat leeg om het uit te zetten.',
+      zOffsetCorrectionLabel: 'Z-offsetcorrectie',
+      zOffsetCorrectionHelp: 'Wordt opgeteld bij de G29.1 Z van het bestand om de Z-homing van deze printer te corrigeren. Laat leeg om de geslicete waarde te houden.',
       dispatchPriorityLabel: 'Prioriteit voor opdrachten voor een willekeurig model',
       dispatchPriorityHelp: 'Gebruikt wanneer de printervolgorde voor opdrachten voor een willekeurig model op de prioriteit van de printers staat. Het laagste getal wordt eerst gekozen; leeg komt laatst.',
       fromPrinterSettings: 'Uit printerinstellingen',

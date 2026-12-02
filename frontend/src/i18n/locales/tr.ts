@@ -652,6 +652,8 @@ export default {
       autoArchiveLabel: 'Tamamlanan baskıları otomatik arşivle',
       wearCostLabel: 'Baskı saati başına aşınma maliyeti ({{currency}})',
       wearCostHelp: 'Bir saatlik baskının bu yazıcıya aşınma ve parça olarak maliyeti. Bundan sonra her baskının maliyetine eklenir; önceki baskılar değişmez. Kapatmak için boş bırakın.',
+      zOffsetCorrectionLabel: 'Z ofset düzeltmesi',
+      zOffsetCorrectionHelp: 'Bu yazıcının Z homing değerini düzeltmek için dosyanın G29.1 Z değerine eklenir. Dilimlenmiş değeri bırakmak için boş bırakın.',
       dispatchPriorityLabel: 'Herhangi model işleri için öncelik',
       dispatchPriorityHelp: 'Herhangi model işleri için yazıcı sırası yazıcıların önceliğine ayarlıyken kullanılır. En küçük sayı önce seçilir; boş olan en sona gider.',
       fromPrinterSettings: 'Yazıcı ayarlarından',

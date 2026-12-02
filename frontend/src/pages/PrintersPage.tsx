@@ -8701,6 +8701,29 @@ function FirmwareUpdateModal({
   );
 }
 
+const Z_OFFSET_CORRECTION_DECIMALS = 3;
+
+function parseZOffsetCorrection(raw: string): { value: number | null } | { error: 'invalid' | 'range' } {
+  const text = raw.trim();
+  if (text === '') return { value: null };
+  const n = Number(text);
+  if (!Number.isFinite(n)) return { error: 'invalid' };
+  const factor = 10 ** Z_OFFSET_CORRECTION_DECIMALS;
+  const rounded = Math.round(n * factor) / factor;
+  if (rounded === 0) return { value: null };
+  if (Math.abs(rounded) > 0.1) return { error: 'range' };
+  return { value: rounded };
+}
+
+// The spinner steps by 0.005. A typed 0.013 is still a correction, so that
+// step mismatch alone must not block the save.
+function allowTypedZOffset(form: HTMLFormElement) {
+  const input = form.querySelector<HTMLInputElement>('#edit_z_offset_correction');
+  if (!input?.validity.stepMismatch || input.validity.rangeUnderflow || input.validity.rangeOverflow) return;
+  if ('error' in parseZOffsetCorrection(input.value)) return;
+  input.step = 'any';
+}
+
 function EditPrinterModal({
   printer,
   onClose,
@@ -8722,6 +8745,7 @@ function EditPrinterModal({
     is_active: printer.is_active,
     wear_cost_per_hour: printer.wear_cost_per_hour ? String(printer.wear_cost_per_hour) : '',
     dispatch_priority: printer.dispatch_priority != null ? String(printer.dispatch_priority) : '',
+    z_offset_correction: printer.z_offset_correction ? String(printer.z_offset_correction) : '',
   });
   const { data: settings } = useUiSettings();
   const currency = getCurrencySymbol(settings?.currency || 'USD');
@@ -8778,6 +8802,8 @@ function EditPrinterModal({
   }, [onClose]);
 
   const doSave = () => {
+    const zOffset = parseZOffsetCorrection(form.z_offset_correction);
+    if ('error' in zOffset) return;
     const data: Partial<PrinterCreate> = {
       name: form.name,
       ip_address: form.ip_address,
@@ -8790,6 +8816,7 @@ function EditPrinterModal({
       wear_cost_per_hour: Number(form.wear_cost_per_hour) > 0 ? Number(form.wear_cost_per_hour) : null,
       // Empty clears it; 0 is a real place (first) (#2915)
       dispatch_priority: form.dispatch_priority.trim() === '' ? null : Math.max(0, Math.round(Number(form.dispatch_priority)) || 0),
+      z_offset_correction: zOffset.value,
     };
     // Only include access_code if it was changed
     if (form.access_code) {
@@ -8800,6 +8827,8 @@ function EditPrinterModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const zOffset = parseZOffsetCorrection(form.z_offset_correction);
+    if ('error' in zOffset) return;
     setCheckingSave(true);
     try {
       const result = await api.diagnoseConnection({
@@ -8827,7 +8856,13 @@ function EditPrinterModal({
       <Card className="w-full max-w-md my-auto max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent>
           <h2 className="text-xl font-semibold mb-4">{t('printers.editPrinter')}</h2>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form
+            onSubmit={handleSubmit}
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest('button[type="submit"]')) allowTypedZOffset(e.currentTarget);
+            }}
+            className="space-y-4"
+          >
             <div>
               <label className="block text-sm text-bambu-gray mb-1">{t('printers.name')}</label>
               <input
@@ -8954,6 +8989,32 @@ function EditPrinterModal({
                 placeholder="0.00"
               />
               <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.wearCostHelp')}</p>
+            </div>
+            <div>
+              <label htmlFor="edit_z_offset_correction" className="block text-sm text-bambu-gray mb-1">
+                {t('printers.modal.zOffsetCorrectionLabel')}
+              </label>
+              <input
+                id="edit_z_offset_correction"
+                type="number"
+                min={-0.1}
+                max={0.1}
+                step="0.005"
+                inputMode="decimal"
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                value={form.z_offset_correction}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const decimals = raw.trim().split('.')[1] ?? '';
+                  const parsed = parseZOffsetCorrection(raw);
+                  const rounded =
+                    'value' in parsed && parsed.value != null && decimals.length > Z_OFFSET_CORRECTION_DECIMALS
+                      ? String(parsed.value)
+                      : raw;
+                  setForm({ ...form, z_offset_correction: rounded });
+                }}
+              />
+              <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.zOffsetCorrectionHelp')}</p>
             </div>
             <div>
               <label htmlFor="edit_dispatch_priority" className="block text-sm text-bambu-gray mb-1">

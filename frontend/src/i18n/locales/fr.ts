@@ -652,6 +652,8 @@ export default {
       autoArchiveLabel: 'Auto-archiver les impressions terminées',
       wearCostLabel: 'Coût d\'usure par heure d\'impression ({{currency}})',
       wearCostHelp: 'Ce qu\'une heure d\'impression coûte à cette imprimante en usure et en pièces. Il s\'ajoute au coût de chaque impression à partir de maintenant ; les impressions précédentes ne changent pas. Laissez vide pour le désactiver.',
+      zOffsetCorrectionLabel: 'Correction du décalage Z',
+      zOffsetCorrectionHelp: "Ajoutée au G29.1 Z du fichier pour corriger le homing Z de cette imprimante. Laissez vide pour conserver la valeur tranchée.",
       dispatchPriorityLabel: 'Priorité pour les travaux de modèle quelconque',
       dispatchPriorityHelp: "Utilisée quand l'ordre des imprimantes pour les travaux de modèle quelconque est sur la priorité des imprimantes. Le plus petit nombre est choisi en premier ; vide passe en dernier.",
       fromPrinterSettings: 'Depuis les paramètres imprimante',

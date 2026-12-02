@@ -652,6 +652,8 @@ export default {
       autoArchiveLabel: 'Archivia automaticamente stampe completate',
       wearCostLabel: 'Costo di usura per ora di stampa ({{currency}})',
       wearCostHelp: 'Quanto costa un\'ora di stampa a questa stampante in usura e ricambi. Viene aggiunto al costo di ogni stampa da ora in poi; le stampe precedenti non cambiano. Lascia vuoto per disattivarlo.',
+      zOffsetCorrectionLabel: 'Correzione offset Z',
+      zOffsetCorrectionHelp: "Aggiunta al G29.1 Z del file per correggere l'homing Z di questa stampante. Lascia vuoto per mantenere il valore affettato.",
       dispatchPriorityLabel: 'Priorità per i lavori di qualsiasi modello',
       dispatchPriorityHelp: "Usata quando l'ordine delle stampanti per i lavori di qualsiasi modello è sulla priorità delle stampanti. Si sceglie prima il numero più basso; vuoto va per ultimo.",
       fromPrinterSettings: 'Dalle impostazioni della stampante',

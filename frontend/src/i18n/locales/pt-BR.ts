@@ -652,6 +652,8 @@ export default {
       autoArchiveLabel: 'Arquivar automaticamente impressões concluídas',
       wearCostLabel: 'Custo de desgaste por hora de impressão ({{currency}})',
       wearCostHelp: 'Quanto uma hora de impressão custa a esta impressora em desgaste e peças. É somado ao custo de cada impressão a partir de agora; impressões anteriores não mudam. Deixe vazio para desativar.',
+      zOffsetCorrectionLabel: 'Correção de deslocamento Z',
+      zOffsetCorrectionHelp: 'Somada ao G29.1 Z do arquivo para corrigir o homing Z desta impressora. Deixe vazio para manter o valor fatiado.',
       dispatchPriorityLabel: 'Prioridade para trabalhos de qualquer modelo',
       dispatchPriorityHelp: 'Usada quando a ordem das impressoras para trabalhos de qualquer modelo está na prioridade das impressoras. O menor número é escolhido primeiro; vazio vai por último.',
       fromPrinterSettings: 'A partir das configurações da impressora',
