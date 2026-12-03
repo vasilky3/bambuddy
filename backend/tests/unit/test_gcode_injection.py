@@ -6,10 +6,10 @@ import zipfile
 from pathlib import Path
 
 from backend.app.utils.threemf_tools import (
+    PlateGcode3mf,
     _inject_start_at_marker,
     _parse_3mf_gcode_header,
     _substitute_placeholders,
-    inject_gcode_into_3mf,
 )
 
 
@@ -34,14 +34,30 @@ def _make_test_3mf(gcode_content: str = "G28\nG1 X0 Y0\nM400\n", plate_id: int =
     return tmp_path
 
 
+def _rewrite_plate(source: Path, plate_id: int, start: str | None, end: str | None) -> Path | None:
+    """Inject snippets through ``PlateGcode3mf`` and pack. No Z correction.
+
+    Empty snippets leave the text unchanged and produce no temp file. No
+    plate, or a file that is not a zip, is None.
+    """
+    plate = PlateGcode3mf.open(source, plate_id)
+    if plate is None:
+        return None
+    with plate:
+        plate.inject_start_end(start, end)
+        if not start and not end:
+            return None
+        return plate.pack()
+
+
 class TestInjectGcodeInto3mf:
-    """Tests for inject_gcode_into_3mf()."""
+    """Plate rewrite: temp 3MF, chosen plate, md5, and compression of the other members."""
 
     def test_inject_start_gcode(self):
         """Start G-code is prepended before the original content."""
         source = _make_test_3mf("G28\nM400\n")
         try:
-            result = inject_gcode_into_3mf(source, 1, "M117 Start\nG92 E0", None)
+            result = _rewrite_plate(source, 1, "M117 Start\nG92 E0", None)
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -58,7 +74,7 @@ class TestInjectGcodeInto3mf:
         """End G-code is appended after the original content."""
         source = _make_test_3mf("G28\nM400")
         try:
-            result = inject_gcode_into_3mf(source, 1, None, "M104 S0\nG28 X")
+            result = _rewrite_plate(source, 1, None, "M104 S0\nG28 X")
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -75,7 +91,7 @@ class TestInjectGcodeInto3mf:
         """Both start and end G-code are injected."""
         source = _make_test_3mf("G28\n")
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", "; END")
+            result = _rewrite_plate(source, 1, "; START", "; END")
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -93,7 +109,7 @@ class TestInjectGcodeInto3mf:
         """Returns None when both start and end are None."""
         source = _make_test_3mf()
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None)
+            result = _rewrite_plate(source, 1, None, None)
             assert result is None
         finally:
             source.unlink(missing_ok=True)
@@ -102,7 +118,7 @@ class TestInjectGcodeInto3mf:
         """Returns None when both start and end are empty strings."""
         source = _make_test_3mf()
         try:
-            result = inject_gcode_into_3mf(source, 1, "", "")
+            result = _rewrite_plate(source, 1, "", "")
             assert result is None
         finally:
             source.unlink(missing_ok=True)
@@ -116,7 +132,7 @@ class TestInjectGcodeInto3mf:
             zf.writestr("Metadata/plate_2.gcode", "PLATE2\n")
 
         try:
-            result = inject_gcode_into_3mf(source, 2, "; INJECTED", None)
+            result = _rewrite_plate(source, 2, "; INJECTED", None)
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -135,7 +151,7 @@ class TestInjectGcodeInto3mf:
         """Non-gcode files in the 3MF are preserved unchanged."""
         source = _make_test_3mf()
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", None)
+            result = _rewrite_plate(source, 1, "; START", None)
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -157,7 +173,7 @@ class TestInjectGcodeInto3mf:
             zf.writestr("3D/3dmodel.model", "<model></model>")
 
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", None)
+            result = _rewrite_plate(source, 1, "; START", None)
             assert result is None
         finally:
             source.unlink(missing_ok=True)
@@ -168,7 +184,7 @@ class TestInjectGcodeInto3mf:
         source.write_bytes(b"not a zip file")
 
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", None)
+            result = _rewrite_plate(source, 1, "; START", None)
             assert result is None
         finally:
             source.unlink(missing_ok=True)
@@ -182,7 +198,7 @@ class TestInjectGcodeInto3mf:
 
         try:
             # Request plate 5 which doesn't exist — should fall back to plate_1
-            result = inject_gcode_into_3mf(source, 5, "; INJECTED", None)
+            result = _rewrite_plate(source, 5, "; INJECTED", None)
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -198,7 +214,7 @@ class TestInjectGcodeInto3mf:
         """The source 3MF is never modified."""
         source = _make_test_3mf("ORIGINAL\n")
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", "; END")
+            result = _rewrite_plate(source, 1, "; START", "; END")
             assert result is not None
 
             # Verify original is untouched
@@ -209,6 +225,41 @@ class TestInjectGcodeInto3mf:
             source.unlink(missing_ok=True)
             if result:
                 result.unlink(missing_ok=True)
+
+    def test_failed_pack_deletes_the_temp_file(self, monkeypatch):
+        """A pack that fails does not leave the unfinished temp 3MF behind."""
+        source = _make_test_3mf("G28\n")
+        created: list[Path] = []
+        real_tmp = tempfile.NamedTemporaryFile
+        real_zip = zipfile.ZipFile
+
+        def tracking(*args, **kwargs):
+            tmp = real_tmp(*args, **kwargs)
+            created.append(Path(tmp.name))
+            return tmp
+
+        def boom(file, mode="r", *args, **kwargs):
+            if mode == "w":
+                raise OSError("disk full")
+            return real_zip(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(tempfile, "NamedTemporaryFile", tracking)
+        monkeypatch.setattr(zipfile, "ZipFile", boom)
+        try:
+            plate = PlateGcode3mf.open(source, 1)
+            assert plate is not None
+            failed = False
+            try:
+                with plate:
+                    plate.inject_start_end("; START", None)
+                    plate.pack()
+            except OSError:
+                failed = True
+            assert failed
+            assert created
+            assert all(not path.exists() for path in created)
+        finally:
+            source.unlink(missing_ok=True)
 
 
 # Realistic Bambu / Orca header + startup block — the start-gcode marker is the
@@ -253,7 +304,7 @@ class TestMd5SidecarRecompute:
         source = self._make_3mf_with_md5("G28\nM400\n")
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, "M104 S0")
+            result = _rewrite_plate(source, 1, None, "M104 S0")
             assert result is not None
             with zipfile.ZipFile(result, "r") as zf:
                 gcode = zf.read("Metadata/plate_1.gcode")
@@ -271,7 +322,7 @@ class TestMd5SidecarRecompute:
         source = self._make_3mf_with_md5("G28\n")
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", None)
+            result = _rewrite_plate(source, 1, "; START", None)
             assert result is not None
             with zipfile.ZipFile(result, "r") as zf:
                 sidecar = zf.read("Metadata/plate_1.gcode.md5")
@@ -289,7 +340,7 @@ class TestMd5SidecarRecompute:
         source = _make_test_3mf("G28\n")  # no .md5 member
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", None)
+            result = _rewrite_plate(source, 1, "; START", None)
             assert result is not None
             with zipfile.ZipFile(result, "r") as zf:
                 names = zf.namelist()
@@ -311,7 +362,7 @@ class TestMd5SidecarRecompute:
             zf.writestr(stored, b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
         result = None
         try:
-            result = inject_gcode_into_3mf(tmp_path, 1, None, "; END")
+            result = _rewrite_plate(tmp_path, 1, None, "; END")
             assert result is not None
             with zipfile.ZipFile(result, "r") as zf:
                 assert zf.getinfo("Metadata/plate_1.png").compress_type == zipfile.ZIP_STORED
@@ -328,7 +379,7 @@ class TestStartAnchoredInjection:
         """Start snippet sits immediately before MACHINE_START_GCODE_END, not at file head."""
         source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
         try:
-            result = inject_gcode_into_3mf(source, 1, "; SWAPMOD-START", None)
+            result = _rewrite_plate(source, 1, "; SWAPMOD-START", None)
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -355,7 +406,7 @@ class TestStartAnchoredInjection:
         """Files without MACHINE_START_GCODE_END (older slicers) keep prepend behaviour."""
         source = _make_test_3mf("G28\nM400\n")
         try:
-            result = inject_gcode_into_3mf(source, 1, "; LEGACY-START", None)
+            result = _rewrite_plate(source, 1, "; LEGACY-START", None)
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -373,7 +424,7 @@ class TestStartAnchoredInjection:
         append-to-EOF fallback for end snippets."""
         source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)  # template has no EXECUTABLE_BLOCK_END
         try:
-            result = inject_gcode_into_3mf(source, 1, None, "; SWAPMOD-END")
+            result = _rewrite_plate(source, 1, None, "; SWAPMOD-END")
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -399,7 +450,7 @@ class TestStartAnchoredInjection:
         )
         source = _make_test_3mf(gcode_src)
         try:
-            result = inject_gcode_into_3mf(source, 1, None, "; EJECT-SWEEP")
+            result = _rewrite_plate(source, 1, None, "; EJECT-SWEEP")
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -427,7 +478,7 @@ class TestPlaceholderSubstitution:
         source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
         try:
             # Prusa-style alias: max_layer_z → max_z_height in the Bambu header
-            result = inject_gcode_into_3mf(source, 1, None, "G1 Z{max_layer_z} F600")
+            result = _rewrite_plate(source, 1, None, "G1 Z{max_layer_z} F600")
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -445,9 +496,7 @@ class TestPlaceholderSubstitution:
         """Snippets can reference normalised header keys directly without going through aliases."""
         source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
         try:
-            result = inject_gcode_into_3mf(
-                source, 1, None, "; layers={total_layer_number} weight={total_filament_weight}"
-            )
+            result = _rewrite_plate(source, 1, None, "; layers={total_layer_number} weight={total_filament_weight}")
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -463,7 +512,7 @@ class TestPlaceholderSubstitution:
         """A typo or unsupported placeholder is preserved verbatim instead of becoming empty."""
         source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
         try:
-            result = inject_gcode_into_3mf(source, 1, None, "; nope={does_not_exist}")
+            result = _rewrite_plate(source, 1, None, "; nope={does_not_exist}")
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:
@@ -479,7 +528,7 @@ class TestPlaceholderSubstitution:
         """Snippets without placeholders inject correctly even when the header is absent."""
         source = _make_test_3mf("G28\nM400\n")
         try:
-            result = inject_gcode_into_3mf(source, 1, "; PLAIN", None)
+            result = _rewrite_plate(source, 1, "; PLAIN", None)
             assert result is not None
 
             with zipfile.ZipFile(result, "r") as zf:

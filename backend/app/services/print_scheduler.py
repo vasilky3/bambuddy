@@ -1253,7 +1253,7 @@ def _effective_plate_id(explicit_plate_id: int | None, file_path: Path) -> int:
     power-cycled (#2947).
 
     The call sites agreed on a fallback only by accident before this:
-    with G-code injection on, ``inject_gcode_into_3mf`` already falls back to
+    with G-code injection on, ``PlateGcode3mf.open`` already falls back to
     the archive's own default plate internally whenever the plate id it's
     handed isn't in the file, so it could silently inject into a different
     plate than the one the print command itself asked for.
@@ -9676,23 +9676,22 @@ class PrintScheduler:
                 start_gc = None
                 end_gc = None
 
-        from backend.app.utils.threemf_tools import Z_OFFSET_CORRECTION_DECIMALS
+        from backend.app.utils.threemf_tools import Z_OFFSET_CORRECTION_DECIMALS, PlateGcode3mf
 
         z_offset = round(float(getattr(printer, "z_offset_correction", 0.0) or 0.0), Z_OFFSET_CORRECTION_DECIMALS)
         if z_offset == 0:
             z_offset = 0.0
+        # Empty snippets and a 0 / null correction do not open the archive.
         if start_gc or end_gc or z_offset:
             try:
-                from backend.app.utils.threemf_tools import inject_gcode_into_3mf
-
-                injected_path = inject_gcode_into_3mf(
-                    file_path,
-                    effective_plate_id,
-                    start_gc,
-                    end_gc,
-                    z_offset_correction=z_offset,
-                )
-                if injected_path:
+                plate = PlateGcode3mf.open(file_path, effective_plate_id)
+                if plate is None:
+                    logger.warning("Queue item %s: G-code rewrite returned no result, using original", item.id)
+                else:
+                    with plate:
+                        plate.inject_start_end(start_gc, end_gc)
+                        plate.apply_z_offset(z_offset)
+                        injected_path = plate.pack()
                     file_path = injected_path
                     end_gcode_injected = bool(end_gc)
                     if start_gc or end_gc:
@@ -9704,8 +9703,6 @@ class PrintScheduler:
                             f"{z_offset:+.{Z_OFFSET_CORRECTION_DECIMALS}f}",
                             effective_plate_id,
                         )
-                else:
-                    logger.warning("Queue item %s: G-code rewrite returned no result, using original", item.id)
             except Exception as e:
                 logger.warning("Queue item %s: G-code rewrite failed, using original: %s", item.id, e)
 

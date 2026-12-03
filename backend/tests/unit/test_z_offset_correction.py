@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.app.schemas.printer import PrinterUpdate
-from backend.app.utils.threemf_tools import Z_OFFSET_CORRECTION_DECIMALS, inject_gcode_into_3mf
+from backend.app.utils.threemf_tools import Z_OFFSET_CORRECTION_DECIMALS, PlateGcode3mf
 
 
 def _make_temp_path(suffix=".3mf") -> Path:
@@ -44,6 +44,31 @@ def _gcode(path: Path, plate_id: int = 1) -> str:
     return _read(path, f"Metadata/plate_{plate_id}.gcode").decode("utf-8")
 
 
+def _rewrite(
+    source: Path,
+    plate_id: int,
+    start: str | None,
+    end: str | None,
+    *,
+    z_offset_correction: float | None = None,
+) -> Path | None:
+    """Snippets, then Z-offset, then one temp 3MF.
+
+    A missing plate is None. Empty snippets together with a correction of
+    None, 0, or a value that rounds to 0 do not write a temp file.
+    """
+    plate = PlateGcode3mf.open(source, plate_id)
+    if plate is None:
+        return None
+    rounded = 0.0 if z_offset_correction is None else round(float(z_offset_correction), Z_OFFSET_CORRECTION_DECIMALS)
+    with plate:
+        plate.inject_start_end(start, end)
+        plate.apply_z_offset(z_offset_correction)
+        if not start and not end and rounded == 0.0:
+            return None
+        return plate.pack()
+
+
 class TestZOffsetRewrite:
     def test_shifts_existing_z_refreshes_md5_and_leaves_source(self):
         gcode = "G28\nG29.1 Z0.020 ; keep this\nG1 X10\n"
@@ -51,7 +76,7 @@ class TestZOffsetRewrite:
         original = source.read_bytes()
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=-0.040)
+            result = _rewrite(source, 1, None, None, z_offset_correction=-0.040)
             assert result is not None
             assert result != source
             assert source.read_bytes() == original
@@ -75,7 +100,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: "G29.1 Z0.000\n"})
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=0.013)
+            result = _rewrite(source, 1, None, None, z_offset_correction=0.013)
             assert result is not None
             assert _gcode(result) == "G29.1 Z0.013\n"
             assert _gcode(source) == "G29.1 Z0.000\n"
@@ -95,7 +120,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: gcode}, with_md5=False)
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=0.013)
+            result = _rewrite(source, 1, None, None, z_offset_correction=0.013)
             assert result is not None
             rewritten = _gcode(result)
             assert rewritten.index("G29.1 Z0.013\n") < rewritten.index(";===== nozzle load line")
@@ -118,7 +143,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: gcode}, with_md5=False)
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=-0.040)
+            result = _rewrite(source, 1, None, None, z_offset_correction=-0.040)
             assert result is not None
             rewritten = _gcode(result)
             assert rewritten.index("G29.1 Z-0.040\n") < rewritten.index(";===== purge line")
@@ -133,7 +158,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: gcode}, with_md5=False)
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=0.005)
+            result = _rewrite(source, 1, None, None, z_offset_correction=0.005)
             assert result is not None
             rewritten = _gcode(result)
             assert rewritten.index("G29.1 Z0.005\n") < rewritten.index("; MACHINE_START_GCODE_END")
@@ -153,7 +178,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: gcode}, with_md5=False)
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=0.013)
+            result = _rewrite(source, 1, None, None, z_offset_correction=0.013)
             assert result is not None
             rewritten = _gcode(result)
             assert rewritten.index("G29.1 Z0.013\n") < rewritten.index("; MACHINE_START_GCODE_END")
@@ -167,7 +192,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: "G28\nG1 X0\n"}, with_md5=False)
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=0.013)
+            result = _rewrite(source, 1, None, None, z_offset_correction=0.013)
             assert result is not None
             assert _gcode(result).startswith("G29.1 Z0.013\nG28\n")
         finally:
@@ -186,7 +211,7 @@ class TestZOffsetRewrite:
         try:
             originals = {plate_id: _gcode(source, plate_id) for plate_id in plates}
             for plate_id in (1, 2, 3):
-                rewritten_path = inject_gcode_into_3mf(source, plate_id, None, None, z_offset_correction=0.005)
+                rewritten_path = _rewrite(source, plate_id, None, None, z_offset_correction=0.005)
                 assert rewritten_path is not None
                 results.append(rewritten_path)
                 for other in plates:
@@ -218,9 +243,9 @@ class TestZOffsetRewrite:
 
         monkeypatch.setattr(tempfile, "NamedTemporaryFile", fail)
         try:
-            assert inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=0) is None
-            assert inject_gcode_into_3mf(source, 1, "", "", z_offset_correction=0.0) is None
-            assert inject_gcode_into_3mf(source, 1, None, None, z_offset_correction=0.0004) is None
+            assert _rewrite(source, 1, None, None, z_offset_correction=0) is None
+            assert _rewrite(source, 1, "", "", z_offset_correction=0.0) is None
+            assert _rewrite(source, 1, None, None, z_offset_correction=0.0004) is None
             assert source.read_bytes() == original
         finally:
             source.unlink(missing_ok=True)
@@ -237,7 +262,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: gcode}, with_md5=False)
         result = None
         try:
-            result = inject_gcode_into_3mf(
+            result = _rewrite(
                 source,
                 1,
                 "G29.1 Z0.100 ; from snippet",
@@ -262,7 +287,7 @@ class TestZOffsetRewrite:
         source = _make_3mf({1: gcode}, with_md5=False)
         result = None
         try:
-            result = inject_gcode_into_3mf(source, 1, "; START", None, z_offset_correction=0)
+            result = _rewrite(source, 1, "; START", None, z_offset_correction=0)
             assert result is not None
             rewritten = _gcode(result)
             assert "G29.1 Z0.020 ; sliced" in rewritten

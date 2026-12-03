@@ -17,6 +17,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
+from types import TracebackType
+from typing import Self
 
 # Parsing goes through defusedxml; the element type it hands back is the stdlib
 # one, and defusedxml does not re-export it, so annotations name it directly.
@@ -1766,96 +1768,129 @@ def _apply_z_offset_to_gcode(content: str, correction: float) -> str:
     return _insert_g29_1(content, correction)
 
 
-def _write_plate_rewrite(zf: zipfile.ZipFile, target_gcode: str, gcode_bytes: bytes) -> Path:
-    """Temp 3MF with one plate's gcode replaced and its `.gcode.md5` refreshed.
+class PlateGcode3mf:
+    """One plate's G-code inside an open 3MF, rewritten in steps and then packed.
 
-    Other members keep the compression they were stored with. The caller
-    deletes the temp file.
+    ``open`` selects the plate the way dispatch always has: the requested
+    ``plate_N.gcode``, or the lowest-numbered plate when that one is absent.
+    No plate G-code, or a file that is not a readable zip, is None — the
+    print then uses the library file as sliced. The source archive is only
+    read.
+
+    ``inject_start_end`` fills ``{placeholder}`` from the plate header and
+    inserts the start snippet in front of ``; MACHINE_START_GCODE_END`` and
+    the end snippet in front of ``; EXECUTABLE_BLOCK_END`` (#422). Empty
+    snippets leave the text unchanged. ``apply_z_offset`` then adds the
+    printer's correction to every ``G29.1 Z`` on that text, including a
+    ``G29.1`` the snippet just inserted; ``None`` and ``0`` do nothing.
+
+    ``pack`` writes a temporary copy from that state. Only this plate's
+    ``.gcode.md5`` is refreshed (P1S: HMS 0500-4003). Every other member
+    keeps the ``ZipInfo`` it was stored with, so a stored preview PNG stays
+    stored. The caller deletes the temp file after the upload.
+
+    As a context manager, leaving the block closes the source zip. A
+    ``pack`` that fails deletes the unfinished temp file.
     """
-    import tempfile
 
-    md5_name = target_gcode + ".md5"
-    # Not a security hash — this reproduces Bambu's `.gcode.md5` sidecar
-    # format, so flag it as non-security for the linters (ruff S324 / bandit B324).
-    md5_value = hashlib.md5(gcode_bytes, usedforsecurity=False).hexdigest().upper().encode("ascii")
+    def __init__(self, zf: zipfile.ZipFile, name: str, gcode: str) -> None:
+        self._zf = zf
+        self._name = name
+        self._gcode = gcode
+        self._packed: Path | None = None
+        self._pack_complete = False
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".3mf") as tmp:
-        tmp_path = Path(tmp.name)
-    try:
+    @classmethod
+    def open(cls, source: Path, plate_id: int | None) -> Self | None:
+        """Open ``source`` on one plate, or None when there is nothing to rewrite."""
+        try:
+            zf = zipfile.ZipFile(source, "r")
+        except Exception:
+            return None
+        try:
+            names = zf.namelist()
+            # Plate-specific gcode first, else the lowest-numbered plate.
+            target = select_plate_gcode_name(names, plate_id) or default_plate_gcode_name(names)
+            if target is None:
+                zf.close()
+                return None
+            gcode = zf.read(target).decode("utf-8", errors="ignore")
+        except Exception:
+            zf.close()
+            return None
+        return cls(zf, target, gcode)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        try:
+            self._zf.close()
+        finally:
+            if exc_type is not None and self._packed is not None and not self._pack_complete:
+                self._packed.unlink(missing_ok=True)
+
+    def inject_start_end(self, start: str | None, end: str | None) -> None:
+        """Insert start and end snippets. Empty values do not change the text.
+
+        Placeholders are resolved from the header before either snippet is
+        inserted, so a start snippet that is prepended above the header (no
+        ``MACHINE_START_GCODE_END`` marker) does not hide those values from
+        the end snippet.
+        """
+        if not start and not end:
+            return
+        header = _parse_3mf_gcode_header(self._gcode)
+        if start:
+            resolved = _substitute_placeholders(start, header)
+            logger.debug("G-code injection [%s]: resolved START snippet:\n%s", self._name, resolved)
+            self._gcode = _inject_start_at_marker(self._gcode, resolved)
+        if end:
+            resolved = _substitute_placeholders(end, header)
+            logger.debug("G-code injection [%s]: resolved END snippet:\n%s", self._name, resolved)
+            self._gcode = _inject_end_before_marker(self._gcode, resolved)
+
+    def apply_z_offset(self, correction: float | None) -> None:
+        """Shift every ``G29.1 Z`` by ``correction`` mm, or insert the command.
+
+        ``None`` and ``0`` (including a value that rounds to 0.000) leave the
+        text unchanged. Run this after ``inject_start_end`` so a ``G29.1``
+        from the snippet moves with the sliced one.
+        """
+        if correction is None:
+            return
+        self._gcode = _apply_z_offset_to_gcode(self._gcode, correction)
+
+    def pack(self) -> Path:
+        """Temp 3MF with this plate's current text and a refreshed ``.gcode.md5``."""
+        import tempfile
+
+        gcode_bytes = self._gcode.encode("utf-8")
+        md5_name = self._name + ".md5"
+        # Not a security hash — this reproduces Bambu's `.gcode.md5` sidecar
+        # format, so flag it as non-security for the linters (ruff S324 / bandit B324).
+        md5_value = hashlib.md5(gcode_bytes, usedforsecurity=False).hexdigest().upper().encode("ascii")
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".3mf") as tmp:
+            tmp_path = Path(tmp.name)
+        self._packed = tmp_path
+        self._pack_complete = False
         with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf_write:
-            for name in zf.namelist():
-                info = zf.getinfo(name)
-                if name == target_gcode:
+            for name in self._zf.namelist():
+                info = self._zf.getinfo(name)
+                if name == self._name:
                     zf_write.writestr(info, gcode_bytes)
                 elif name == md5_name:
                     zf_write.writestr(info, md5_value)
                 else:
-                    zf_write.writestr(info, zf.read(name))
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
-    return tmp_path
-
-
-def inject_gcode_into_3mf(
-    source_path: Path,
-    plate_id: int,
-    start_gcode: str | None,
-    end_gcode: str | None,
-    *,
-    z_offset_correction: float = 0.0,
-) -> Path | None:
-    """Create a temp copy of a 3MF with G-code injected and/or a Z-offset applied.
-
-    Snippets support `{placeholder}` substitution against values parsed from
-    the 3MF G-code header block (e.g. `{max_layer_z}` → `16.00`). Start
-    snippets are anchored to the `; MACHINE_START_GCODE_END` marker so they
-    run after the printer's own startup (#422). End snippets are inserted just
-    before `; EXECUTABLE_BLOCK_END` so they run inside the executable block —
-    Bambu firmware (P1S) ignores g-code placed after that marker.
-
-    `z_offset_correction` (mm, three decimal places) is then added to every
-    `G29.1 Z` on that same plate, including a `G29.1` the snippets just
-    inserted. A plate with no `G29.1` gains one in front of the purge. `0`
-    skips this step. Injection and the correction are one rewrite, and the
-    plate's `.gcode.md5` is refreshed once so firmware that validates it
-    (P1S: HMS 0500-4003) still accepts the file. The source file is not modified.
-
-    Returns:
-        Path to the temp file, or None when there is nothing to do or the
-        rewrite failed. Caller is responsible for cleaning up the temp file.
-    """
-    correction = round(float(z_offset_correction), Z_OFFSET_CORRECTION_DECIMALS)
-    if not start_gcode and not end_gcode and correction == 0.0:
-        return None
-
-    try:
-        with zipfile.ZipFile(source_path, "r") as zf:
-            # Plate-specific gcode first, else the lowest-numbered plate.
-            names = zf.namelist()
-            target_gcode = select_plate_gcode_name(names, plate_id) or default_plate_gcode_name(names)
-            if target_gcode is None:
-                return None
-
-            gcode_content = zf.read(target_gcode).decode("utf-8", errors="ignore")
-            header = _parse_3mf_gcode_header(gcode_content)
-
-            if start_gcode:
-                resolved = _substitute_placeholders(start_gcode, header)
-                logger.debug("G-code injection [%s]: resolved START snippet:\n%s", target_gcode, resolved)
-                gcode_content = _inject_start_at_marker(gcode_content, resolved)
-            if end_gcode:
-                resolved = _substitute_placeholders(end_gcode, header)
-                logger.debug("G-code injection [%s]: resolved END snippet:\n%s", target_gcode, resolved)
-                gcode_content = _inject_end_before_marker(gcode_content, resolved)
-            # After injection, so a G29.1 the snippet just inserted is shifted too.
-            if correction:
-                gcode_content = _apply_z_offset_to_gcode(gcode_content, correction)
-
-            return _write_plate_rewrite(zf, target_gcode, gcode_content.encode("utf-8"))
-
-    except Exception:
-        return None
+                    zf_write.writestr(info, self._zf.read(name))
+        self._pack_complete = True
+        return tmp_path
 
 
 def extract_project_filaments_from_3mf(zf: zipfile.ZipFile) -> list[dict]:
